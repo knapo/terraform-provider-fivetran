@@ -106,6 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `table_type`: `snowflake`
   - `vacuum_day`: `databricks`
 
+### Fixed
+- `fivetran_connection_v2` (service `connector_sdk`): a string in `secrets_list[].value`, in `config` or `config_secrets`, no longer fails with `Expected metadata type "array", got Terraform value type string`. The metadata API declares the field as an array of strings, while the API takes a single string, as `fivetran_connector` sends it. The provider now treats the field as a password string.
+
 ## [v1.9.58](https://github.com/fivetran/terraform-provider-fivetran/compare/v1.9.57...v1.9.58) - 2026-12-02
 
 ### Changed

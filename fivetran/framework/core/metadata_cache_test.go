@@ -211,3 +211,35 @@ func TestMetadataCache_FreshPerProviderInstance(t *testing.T) {
 		t.Errorf("separate caches should each make one API call, got %d total", callCount.Load())
 	}
 }
+
+func TestMetadataCache_CorrectsConnectorSdkSecretsListValueType(t *testing.T) {
+	t.Parallel()
+	const arrayValue = `{"type": "array", "items": {"type": "string", "format": "password"}}`
+	const stringValue = `{"type": "string", "format": "password"}`
+	for _, tc := range []struct {
+		name, service, value, wantType string
+	}{
+		{"connector_sdk array", "connector_sdk", arrayValue, "string"},
+		{"connector_sdk already a string", "connector_sdk", stringValue, "string"},
+		{"other service", "other_service", arrayValue, "array"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			body := `{"code": "Success", "data": {"id": "` + tc.service + `", "config": {"properties": {
+				"secrets_list": {"type": "array", "items": {"type": "object", "properties": {
+					"key": {"type": "string"}, "value": ` + tc.value + `}}}}}, "auth": {"properties": {}}}}`
+			_, client := newMetadataServer(t, tc.service, nil, body)
+			meta, err := GetCachedConnectorMetadata(context.Background(), client, &sync.Map{}, tc.service)
+			if err != nil {
+				t.Fatal(err)
+			}
+			value := SlotProp(SlotProp(&meta.Config, "secrets_list").Items, "value")
+			if value.Type != tc.wantType {
+				t.Fatalf("secrets_list value type = %q, want %q", value.Type, tc.wantType)
+			}
+			if tc.wantType == "string" && (value.Format != "password" || value.Items != nil) {
+				t.Fatalf("secrets_list value = %+v, want a password string", value)
+			}
+		})
+	}
+}

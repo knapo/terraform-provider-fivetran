@@ -46,6 +46,7 @@ func getCachedConnectorMetadata(ctx context.Context, client *fivetran.Client, ca
 	}
 
 	meta := resp.Data.ConnectorMetadata
+	correctConnectorMetadata(service, &meta)
 	if cache == nil {
 		return &meta, nil
 	}
@@ -53,6 +54,29 @@ func getCachedConnectorMetadata(ctx context.Context, client *fivetran.Client, ca
 	// LoadOrStore: concurrent fetches are idempotent; first stored value wins.
 	actual, _ := cache.LoadOrStore(service, &meta)
 	return connectorMetadataCacheValue(service, actual)
+}
+
+// correctConnectorMetadata fixes field types that the metadata API declares wrongly.
+//
+// For connector_sdk it declares secrets_list[].value as an array of strings, while the API takes
+// and fivetran_connector sends a single string, as for aws_lambda, azure_function and
+// google_cloud_function. The array type would reject every working configuration. The field is
+// left alone when metadata declares any other type.
+func correctConnectorMetadata(service string, meta *metadata.ConnectorMetadata) {
+	if service != "connector_sdk" {
+		return
+	}
+	secretsList := SlotProp(&meta.Config, "secrets_list")
+	if secretsList == nil {
+		return
+	}
+	value := SlotProp(secretsList.Items, "value")
+	if value == nil || value.Type != "array" || value.Items == nil || value.Items.Type != "string" {
+		return
+	}
+	value.Type = "string"
+	value.Format = "password"
+	value.Items = nil
 }
 
 func LoadCachedConnectorMetadata(cache *sync.Map, service string) (*metadata.ConnectorMetadata, bool, error) {
